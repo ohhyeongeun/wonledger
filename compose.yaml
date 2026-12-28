@@ -19,7 +19,16 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+  kafka-init:
+    image: apache/kafka:3.9.1
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "chown 1000:1000 /tmp/kraft-combined-logs"]
+    volumes:
+      - kafka-data:/tmp/kraft-combined-logs
   kafka:
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
     image: apache/kafka:3.9.1
     environment:
       KAFKA_NODE_ID: 1
@@ -69,3 +78,4 @@ services:
 volumes:
   postgres-data:
   kafka-data:
+
