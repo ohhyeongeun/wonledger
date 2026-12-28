@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WonLedger · 결제 실험실</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#172236;font:15px/1.5 "Malgun Gothic",sans-serif;letter-spacing:-.025em}
+header{background:white;border-bottom:1px solid #e2e7ee}
+main,nav{max-width:1110px;margin:auto;padding:0 24px}
+nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav{height:72px}
+.logo{display:flex;align-items:center;gap:10px;font:bold 22px Arial;letter-spacing:-1px}
+.logo b{background:#2555de;color:white;border-radius:10px;padding:5px 8px}
+small,p,th{font-size:13px;color:#62718a;font-weight:normal}
+h1{font-size:28px;margin:30px 0 20px}h2{font-size:18px;margin:0 0 16px}
+.grid{display:grid;gap:18px;grid-template-columns:1.1fr 1fr;margin-bottom:18px}
+section{background:white;border-radius:18px;border:1px solid #e0e6ed;padding:24px;min-width:0}
+.hero{background:#112b57;color:white;position:relative;overflow:hidden;isolation:isolate}
+.hero:before{content:'';position:absolute;right:-44px;top:-90px;width:270px;height:270px;border-radius:50%;background:repeating-radial-gradient(circle,#417cfa66 0 1px,transparent 2px 10px);z-index:-1}
+.hero small{color:#bfd2f2}.hero .row{border-top:1px solid #ffffff33;padding-top:17px}
+strong{font-size:38px;display:block;letter-spacing:-1.5px;margin:8px 0 25px}
+.hero span{display:block;font-size:18px;font-weight:bold}
+button,input{font:inherit;border-radius:9px;padding:10px 14px;min-width:0;border:1px solid #d7dfe9;background:white;color:#263650}
+input{width:100%;font-weight:bold;font-size:18px}
+button{font-weight:bold;cursor:pointer;font-size:14px;white-space:nowrap}
+button:hover{background:#ebf1ff}button:disabled{opacity:.6}
+.primary{background:#2658e7;color:white;border-color:#2658e7;padding:12px 25px}.primary:hover{background:#1540bd}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.actions button{flex:auto}
+.tag{font-size:12px;color:#087957;background:#e2f8ef;border-radius:20px;padding:5px 10px;font-weight:bold}
+.warn{color:#a3430d;background:#fff1dd}
+#msg{font-size:13px;margin-top:12px;color:#2555cf}
+table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{padding:11px 8px;border-bottom:1px solid #edf0f5;white-space:nowrap}
+th{background:#f7f9fc}td:last-child,th:last-child{text-align:right}
+td button{font-size:12px;padding:4px 9px}
+.scroll{overflow:auto;max-height:310px;margin-top:12px}
+footer{padding:16px 0 40px;color:#647590;font-size:13px}
+@media(max-width:780px){.grid{grid-template-columns:1fr}section{padding:18px}main,nav{padding:0 14px}strong{font-size:32px}.logo{font-size:18px}nav small{font-size:11px}.actions button{font-size:13px;padding:9px}}
+</style>
+<header><nav><div class="logo"><b>₩</b> WonLedger</div><small>LOCAL SANDBOX　·　가상 KRW</small></nav></header>
+<main>
+<h1>결제 실험실</h1>
+<div class="grid">
+<section class="hero">
+<small>사용 가능한 잔액</small><strong id="available">—</strong>
+<div class="row"><div><small>승인 대기 금액</small><span id="held"></span></div><div><small>가맹점 잔액</small><span id="merchant"></span></div><div><small>원장 합계</small><span id="net"></span></div></div>
+</section>
+<section>
+<h2><label for="amount">가상 결제 금액 (원)</label></h2>
+<div class="row"><input id="amount" type="number" value="23400" min="1" max="500000"><button class="primary" data-op="pay">결제하기</button></div>
+<div class="actions"><button data-op="race">동시 요청 × 10</button><button data-op="crash">승인 직후 중단</button><button data-op="recover">거래 복구</button></div>
+<div id="msg" role="status">동시 요청을 눌러 출금 횟수를 확인해 보세요.</div>
+</section>
+</div>
+<div class="grid">
+<section><div class="row"><h2>3자 대사</h2><span id="check" class="tag"></span></div>
+<p>결제 원금 기준으로 원장, 결제사, 은행을 비교합니다.</p>
+<div id="diff" class="scroll"></div>
+<div class="actions"><button data-op="drift">은행에 1원 오차 추가</button><button data-op="repair">은행 기록 복원</button></div></section>
+<section><div class="row"><h2>이벤트 전송</h2><span id="queue" class="tag"></span></div>
+<p>전송에 3번 실패한 이벤트는 격리함(DLQ)으로 이동합니다.</p>
+<div class="actions"><button data-op="send">전송</button><button data-op="fail">전송 실패</button><button data-op="retry">격리 해제 후 전송</button></div>
+</section>
+</div>
+<section><div class="row"><h2>복식부기 원장</h2><button data-op="rebuild">원장에서 잔액 재계산</button></div>
+<div id="log" class="scroll"></div></section>
+<footer>모든 거래는 가상입니다. 환불은 지갑과 가맹점 사이에 역분개로 기록됩니다.</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), won=n=>n==null?'누락':n.toLocaleString('ko-KR')+'원'
+const names={wallet:'지갑',merchant:'가맹점',reserve:'준비금'}
+function table(head,rows){
+ return '<table><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+
+ rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+}
+async function refresh(){
+ const s=await (await fetch('/api/state')).json()
+ el('available').textContent=won(s.balances.wallet-s.held)
+ el('merchant').textContent=won(s.balances.merchant)
+ for(const k of ['held','net']) el(k).textContent=won(s[k])
+ const n=s.mismatches.length
+ el('check').textContent=n?'불일치 '+n+'건':'일치'
+ el('check').classList.toggle('warn',!!n)
+ el('diff').innerHTML=n?table(['거래 키','원장','결제사','은행'],s.mismatches.map(([id,...v])=>[id,...v.map(won)])):''
+ const count=k=>s.events.filter(e=>e.status===k).length
+ el('queue').textContent='대기 '+count('pending')+' · 완료 '+count('sent')+' · 격리 '+count('dlq')
+ el('queue').classList.toggle('warn',!!count('dlq'))
+ const status=new Map(s.orders.map(o=>[o.id,o.state]))
+ const rows=s.journal.map(r=>[r.seq,r.id,names[r.src]+' −'+won(r.amount),names[r.dst]+' +'+won(r.amount),
+ status.get(r.id)==='paid'?'<button data-op="refund" data-key="'+r.id+'">환불</button>':status.get(r.id)==='refunded'?'환불 완료':r.id==='opening'?'초기 입금':'역분개'])
+ el('log').innerHTML=table(['순번','거래 키','출금','입금','처리'],rows)
+}
+document.addEventListener('click',async e=>{
+ const {op,key}=e.target.dataset
+ if(!op)return
+ document.querySelectorAll('button').forEach(b=>b.disabled=true)
+ try{
+ const res=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,key,amount:Number(el('amount').value)})})
+ el('msg').textContent=(await res.json()).message
+ await refresh()
+ }catch{el('msg').textContent='서버 연결을 확인하세요.'}
+ finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+})
+refresh()
+</script>
+</html>
