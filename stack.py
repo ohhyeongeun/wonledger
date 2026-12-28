@@ -49,7 +49,8 @@ class PostgresLedger(Ledger):
         self.broker = {'bootstrap.servers': os.environ['KAFKA_BOOTSTRAP']}
         topic = NewTopic(TOPIC, num_partitions=1, replication_factor=1)
         try:
-            AdminClient(self.broker).create_topics([topic])[TOPIC].result(timeout=30)
+            admin = AdminClient(self.broker)
+            admin.create_topics([topic])[TOPIC].result(timeout=30)
         except KafkaException as error:
             if error.args[0].code() != KafkaError.TOPIC_ALREADY_EXISTS:
                 raise

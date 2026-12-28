@@ -40,7 +40,7 @@ td button{font-size:12px;padding:4px 9px}
 footer{padding:16px 0 40px;color:#647590;font-size:13px}
 @media(max-width:780px){.grid{grid-template-columns:1fr}section{padding:18px}main,nav{padding:0 14px}strong{font-size:32px}.logo{font-size:18px}nav small{font-size:11px}.actions button{font-size:13px;padding:9px}}
 </style>
-<header><nav><div class="logo"><b>₩</b> WonLedger</div><small>LOCAL SANDBOX　·　가상 KRW</small></nav></header>
+<header><nav><div class="logo"><b>₩</b> WonLedger</div><small id="mode">LOCAL SANDBOX　·　가상 KRW</small></nav></header>
 <main>
 <h1>결제 실험실</h1>
 <div class="grid">
@@ -61,7 +61,7 @@ footer{padding:16px 0 40px;color:#647590;font-size:13px}
 <div id="diff" class="scroll"></div>
 <div class="actions"><button data-op="drift">은행에 1원 오차 추가</button><button data-op="repair">은행 기록 복원</button></div></section>
 <section><div class="row"><h2>이벤트 전송</h2><span id="queue" class="tag"></span></div>
-<p>전송에 3번 실패한 이벤트는 격리함(DLQ)으로 이동합니다.</p>
+<p id="delivery">전송에 3번 실패한 이벤트는 격리함(DLQ)으로 이동합니다.</p>
 <div class="actions"><button data-op="send">전송</button><button data-op="fail">전송 실패</button><button data-op="retry">격리 해제 후 전송</button></div>
 </section>
 </div>
@@ -85,13 +85,19 @@ async function refresh(){
  el('check').textContent=n?'불일치 '+n+'건':'일치'
  el('check').classList.toggle('warn',!!n)
  el('diff').innerHTML=n?table(['거래 키','원장','결제사','은행'],s.mismatches.map(([id,...v])=>[id,...v.map(won)])):''
+ if(s.backend==='postgres'){
+   el('mode').textContent='PostgreSQL · Redis · Kafka'
+   el('delivery').textContent='Kafka '+(s.auto?'자동':'수동')+' 전송 · 수신 '+s.received+'건 · 3회 실패 시 격리'
+   for(const op of ['fail','send']) document.querySelector('[data-op='+op+']').hidden=s.auto
+ }
  const count=k=>s.events.filter(e=>e.status===k).length
  el('queue').textContent='대기 '+count('pending')+' · 완료 '+count('sent')+' · 격리 '+count('dlq')
  el('queue').classList.toggle('warn',!!count('dlq'))
  const status=new Map(s.orders.map(o=>[o.id,o.state]))
  const rows=s.journal.map(r=>[r.seq,r.id,names[r.src]+' −'+won(r.amount),names[r.dst]+' +'+won(r.amount),
  status.get(r.id)==='paid'?'<button data-op="refund" data-key="'+r.id+'">환불</button>':status.get(r.id)==='refunded'?'환불 완료':r.id==='opening'?'초기 입금':'역분개'])
- el('log').innerHTML=table(['순번','거래 키','출금','입금','처리'],rows)
+ const log=table(['순번','거래 키','출금','입금','처리'],rows)
+ if(el('log').innerHTML!==log) el('log').innerHTML=log
 }
 document.addEventListener('click',async e=>{
  const {op,key}=e.target.dataset
@@ -104,6 +110,10 @@ document.addEventListener('click',async e=>{
  }catch{el('msg').textContent='서버 연결을 확인하세요.'}
  finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
 })
-refresh()
+refresh().then(()=>{
+ if(el('mode').textContent.includes('Kafka')){
+   setInterval(()=>{if(!document.hidden && !document.querySelector('button:disabled'))refresh().catch(()=>{el('msg').textContent='서버 연결을 확인하세요.'})},3000)
+ }
+})
 </script>
 </html>
