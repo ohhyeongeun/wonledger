@@ -19,9 +19,15 @@ jobs:
       - run: docker compose up --build --wait --wait-timeout 200
       - run: docker compose exec -T app python smoke.py
       - run: |
-          docker compose restart app
+          docker compose down
           docker compose up --wait --wait-timeout 100
           docker compose exec -T app python -c "import smoke; assert smoke.state()['received'] == 3"
+          docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic wonledger.payments.v1 --from-beginning --max-messages 4 --timeout-ms 30000 > events.jsonl
+          python -c "import json; ids = sorted(json.loads(line)['id'] for line in open('events.jsonl')); assert ids == ['coffee', 'coffee', 'refund:coffee', 'taxi'], ids"
+      - name: Exercise manual DLQ and redelivery
+        run: |
+          AUTO_PUBLISH=0 docker compose up -d --wait --wait-timeout 100
+          docker compose exec -T app python -c "import smoke; smoke.manual()"
       - if: failure()
         run: docker compose logs --tail 100
       - if: always()

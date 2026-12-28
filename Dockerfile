@@ -6,4 +6,3 @@ COPY postgres.sql ledger.py server.py stack.py smoke.py ./
 COPY web/index.html web/
 USER 10001
 CMD ["python", "-u", "server.py"]
-

@@ -31,6 +31,16 @@ def wait_received(count):
     raise AssertionError(s)
 
 
+def manual():
+    assert not state()['auto']
+    act('pay', 'manual')
+    for _ in range(3):
+        act('fail')
+    assert state()['events'][0]['status'] == 'dlq'
+    act('retry')
+    wait_received(4)
+
+
 if __name__ == '__main__':
     assert state()['backend'] == 'postgres' and state()['auto']
     cache = redis.Redis.from_url(os.environ['REDIS_URL'])
