@@ -1,0 +1,7 @@
+*
+!requirements.txt
+!*.py
+!web/
+web/*
+!web/index.html
+!postgres.sql

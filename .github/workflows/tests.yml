@@ -11,3 +11,18 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest -v
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --wait --wait-timeout 200
+      - run: docker compose exec -T app python smoke.py
+      - run: |
+          docker compose restart app
+          docker compose up --wait --wait-timeout 100
+          docker compose exec -T app python -c "import smoke; assert smoke.state()['received'] == 3"
+      - if: failure()
+        run: docker compose logs --tail 100
+      - if: always()
+        run: docker compose down -v

@@ -8,7 +8,7 @@ import os
 from ledger import Ledger
 
 ROOT = Path(__file__).parent
-MESSAGES = dict(paid='결제 완료', interrupted='승인 후 중단 · 복구를 실행하세요.',
+MESSAGES = dict(busy='같은 거래를 처리 중입니다.', paid='결제 완료', interrupted='승인 후 중단 · 복구를 실행하세요.',
                 duplicate='이미 처리한 거래입니다.', stale='다른 요청이 인계했습니다.',
                 refunded='지갑에 환불했습니다.')
 
@@ -61,8 +61,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        expected = f'127.0.0.1:{self.server.server_port}'
-        if (self.path != '/api/action' or self.headers.get('Host') != expected
+        expected = self.headers.get('Host')
+        allowed = {f'{host}:{self.server.server_port}' for host in ('127.0.0.1', 'localhost')}
+        if (self.path != '/api/action' or expected not in allowed
                 or self.headers.get('Origin', 'http://' + expected) != 'http://' + expected
                 or self.headers.get_content_type() != 'application/json'):
             return self.send_error(403)
@@ -79,7 +80,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    with ThreadingHTTPServer(('127.0.0.1', int(os.getenv('PORT', 8765))), Handler) as server:
-        server.book = Ledger(os.getenv('LEDGER_DIR', ROOT / 'data'))
+    host = os.getenv('BIND_ADDRESS', '127.0.0.1')
+    with ThreadingHTTPServer((host, int(os.getenv('PORT', 8765))), Handler) as server:
+        if os.getenv('DATABASE_URL'):
+            from stack import PostgresLedger
+            server.book = PostgresLedger()
+        else:
+            server.book = Ledger(os.getenv('LEDGER_DIR', ROOT / 'data'))
         print(f'http://127.0.0.1:{server.server_port}', flush=True)
         server.serve_forever()

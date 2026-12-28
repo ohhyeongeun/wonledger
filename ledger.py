@@ -60,14 +60,18 @@ class Ledger:
                    (key, src, dst, amount))
         for account, delta in [(src, -amount), (dst, amount)]:
             db.execute("""INSERT INTO balances VALUES(?,?)
-                          ON CONFLICT(account) DO UPDATE SET amount=amount+excluded.amount""",
+                          ON CONFLICT(account) DO UPDATE SET amount=balances.amount+excluded.amount""",
                        (account, delta))
 
-    def claim(self, key, amount):
+    @staticmethod
+    def validate(key, amount):
         if not isinstance(key, str) or not re.fullmatch('[a-zA-Z0-9_-]{1,64}', key) or key == 'opening':
             raise ValueError('거래 키를 확인하세요.')
         if type(amount) is not int or not 1 <= amount <= 500000:
             raise ValueError('1원부터 500,000원까지 정수로 입력하세요.')
+
+    def claim(self, key, amount):
+        self.validate(key, amount)
         with self.tx() as db:
             old = db.execute('SELECT * FROM orders WHERE id=?', (key,)).fetchone()
             if old:
@@ -80,17 +84,17 @@ class Ledger:
                 return token
             available = db.execute("""SELECT amount -
                 (SELECT coalesce(sum(amount),0) FROM orders WHERE state='reserved')
-                FROM balances WHERE account='wallet'""").fetchone()[0]
+                AS available FROM balances WHERE account='wallet'""").fetchone()['available']
             if available < amount:
                 raise ValueError('사용 가능한 잔액이 부족합니다.')
-            db.execute("INSERT INTO orders VALUES(?,?,'reserved',1)", (key, amount))
+            db.execute("INSERT INTO orders(id,amount,state,token) VALUES(?,?,'reserved',1)", (key, amount))
             return 1
 
     def approve(self, key, amount):
         # Independent commit. The provider also deduplicates by order ID.
         with self.tx('provider') as db:
-            db.execute('INSERT OR IGNORE INTO pg VALUES(?,?)', (key, amount))
-            db.execute('INSERT OR IGNORE INTO bank VALUES(?,?)', (key, amount))
+            db.execute('INSERT INTO pg VALUES(?,?) ON CONFLICT DO NOTHING', (key, amount))
+            db.execute('INSERT INTO bank(id,amount) VALUES(?,?) ON CONFLICT DO NOTHING', (key, amount))
 
     def finish(self, key, token):
         with self.tx() as db:
@@ -99,7 +103,7 @@ class Ledger:
                              (key, token)).fetchone()
             if not row:
                 return 'stale'
-            self.post(db, key, 'wallet', 'merchant', row[0])
+            self.post(db, key, 'wallet', 'merchant', row['amount'])
             db.execute('INSERT INTO outbox(id) VALUES(?)', (key,))
             return 'paid'
 
@@ -118,7 +122,7 @@ class Ledger:
                 WHERE id=? AND state='paid' RETURNING amount""", (key,)).fetchone()
             if not row:
                 return 'duplicate'
-            self.post(db, 'refund:' + key, 'merchant', 'wallet', row[0])
+            self.post(db, 'refund:' + key, 'merchant', 'wallet', row['amount'])
             db.execute('INSERT INTO outbox(id) VALUES(?)', ('refund:' + key,))
         return 'refunded'
 
@@ -138,7 +142,7 @@ class Ledger:
         with self.tx() as db:
             db.execute('DELETE FROM balances')
             db.execute('INSERT INTO balances SELECT account,sum(delta) FROM entries GROUP BY account')
-            db.execute("INSERT OR IGNORE INTO balances VALUES('merchant',0)")
+            db.execute("INSERT INTO balances VALUES('merchant',0) ON CONFLICT DO NOTHING")
 
     def drift(self, repair=False):
         with self.tx('provider') as db:
@@ -151,12 +155,13 @@ class Ledger:
         with self.tx(write=False) as db:
             orders = [dict(r) for r in db.execute('SELECT * FROM orders ORDER BY rowid DESC')]
             journal = [dict(r) for r in db.execute('SELECT * FROM journal ORDER BY seq DESC')]
-            balances = dict(db.execute('SELECT * FROM balances'))
+            balances = {r['account']: r['amount'] for r in db.execute('SELECT * FROM balances')}
             events = [dict(r) for r in db.execute('SELECT * FROM outbox ORDER BY rowid DESC')]
-            net = db.execute('SELECT sum(delta) FROM entries').fetchone()[0]
+            received = db.execute('SELECT count(*) AS total FROM inbox').fetchone()['total']
+            net = db.execute('SELECT sum(delta) AS total FROM entries').fetchone()['total']
         with self.tx('provider', write=False) as db:
-            pg = dict(db.execute('SELECT * FROM pg'))
-            bank = dict(db.execute('SELECT * FROM bank'))
+            pg = {r['id']: r['amount'] for r in db.execute('SELECT * FROM pg')}
+            bank = {r['id']: r['amount'] for r in db.execute('SELECT id,amount FROM bank')}
         gross = {r['id']: r['amount'] for r in journal if r['src'] == 'wallet'}
         mismatches = []
         for key in sorted(pg.keys() | bank.keys() | gross.keys()):
@@ -165,4 +170,4 @@ class Ledger:
                 mismatches.append([key, *values])
         held = sum(o['amount'] for o in orders if o['state'] == 'reserved')
         return dict(orders=orders, journal=journal, balances=balances, events=events,
-                    net=net, held=held, mismatches=mismatches)
+                    received=received, backend='sqlite', net=int(net), held=held, mismatches=mismatches)
